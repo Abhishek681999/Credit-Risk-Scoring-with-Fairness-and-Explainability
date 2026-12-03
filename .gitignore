@@ -12,3 +12,9 @@ outputs/**/*.csv
 outputs/**/*.joblib
 outputs/**/*.json
 outputs/submissions/
+
+# Local files left over from the studies kept on the three-studies branch
+data/market/
+data/LCDataDictionary.xlsx
+outputs/market/
+outputs/consumer_loans/

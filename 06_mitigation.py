@@ -254,9 +254,14 @@ width = 0.35
 baseline = summary[
     summary["method"] == "baseline_cost_10_to_1"
 ].set_index("model")
-mitigated = summary[
-    summary["method"] == "mitigated_seed_42"
-].set_index("model")
+# Mitigated decisions are randomized, so report the average over the seeds
+# and show the lowest and highest seed as an error bar.
+seeded = (
+    summary[summary["method"].str.startswith("mitigated_seed_")]
+    .groupby("model")["eo_difference"]
+    .agg(["mean", "min", "max"])
+    .loc[list(MODELS)]
+)
 
 ax.bar(
     x - width / 2,
@@ -266,9 +271,11 @@ ax.bar(
 )
 ax.bar(
     x + width / 2,
-    mitigated.loc[list(MODELS), "eo_difference"],
+    seeded["mean"],
     width,
-    label="Mitigated",
+    yerr=[seeded["mean"] - seeded["min"], seeded["max"] - seeded["mean"]],
+    capsize=4,
+    label="Mitigated (3-seed average, range)",
 )
 ax.set_xticks(x, MODELS)
 ax.set_ylabel("Equalized-odds difference")
@@ -279,4 +286,7 @@ fig.tight_layout()
 fig.savefig(out / "eo_before_after.png", dpi=160)
 plt.close(fig)
 
-print(f"\nTables and chart saved in {out}")
+print("=== MITIGATED EQUALIZED-ODDS DIFFERENCE ACROSS SEEDS ===")
+print(seeded.round(4).to_string())
+
+print(f"Tables and chart saved in {out}")
