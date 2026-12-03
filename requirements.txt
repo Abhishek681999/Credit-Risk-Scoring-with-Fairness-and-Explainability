@@ -10,3 +10,4 @@ seaborn>=0.13
 joblib>=1.4
 shap>=0.46
 streamlit>=1.50
+altair>=5.5

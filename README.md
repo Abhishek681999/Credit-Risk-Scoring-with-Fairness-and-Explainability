@@ -123,7 +123,7 @@ streamlit run dashboard.py
 
 Training and explanation generation can take several minutes. Package versions can affect the exact numbers.
 
-The dashboard has seven tabs: Overview, Data, Models, Policy & fairness, Explainability, Calibration, and Score an applicant.
+The dashboard has six tabs: Overview, Data, Models (with calibration), Cutoff & fairness, Explainability, and Score an applicant.
 
 ## Limits
 
