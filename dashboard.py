@@ -361,6 +361,45 @@ with overview:
     d.metric("Default rate", f"{y_val.mean():.2%}", border=True,
              help="The same in training, validation and test.")
 
+    by_age_path = test_dir / "by_age.csv"
+    if has_test and by_age_path.exists():
+        ages = read_table(str(by_age_path))
+        ages = ages[ages["model"] == "lightgbm"]
+        series = {
+            "observed_default_rate": "Actually defaulted",
+            "default_flag_rate": "Flagged for review",
+        }
+        long = ages.melt(
+            id_vars="age_group", value_vars=list(series),
+            var_name="measure", value_name="share",
+        )
+        long["measure"] = long["measure"].map(series)
+        order = list(series.values())
+        base = alt.Chart(long).encode(
+            x=alt.X("age_group:N", sort=list(AGE_GROUPS), title=None,
+                    axis=alt.Axis(labelAngle=0)),
+            xOffset=alt.XOffset("measure:N", sort=order),
+            y=alt.Y("share:Q", title="Share of applicants",
+                    scale=alt.Scale(domain=[0, float(long["share"].max()) * 1.15]),
+                    axis=alt.Axis(format="%")),
+            tooltip=[alt.Tooltip("age_group:N", title="Age"),
+                     alt.Tooltip("measure:N", title="Measure"),
+                     alt.Tooltip("share:Q", title="Share", format=".1%")],
+        )
+        bars = base.mark_bar(cornerRadiusEnd=4).encode(
+            color=alt.Color("measure:N", sort=order,
+                            scale=alt.Scale(domain=order, range=[BLUE, ORANGE])),
+        )
+        labels = base.mark_text(dy=-8, color=INK).encode(
+            text=alt.Text("share:Q", format=".1%")
+        )
+        show_chart((bars + labels).properties(
+            title="Who gets flagged, by age (held-out test)", height=320,
+        ))
+        st.caption(
+            "Younger applicants default more often, and are flagged for review much more often."
+        )
+
     if has_test:
         measures = {
             "roc_auc": "ROC-AUC",
