@@ -2,6 +2,8 @@
 
 Which borrowers are likely to be seriously delinquent within two years, and how do the model's errors differ across age groups?
 
+**[Open the live demo](https://credit-risk-scoring-with-fairness-and-explainability-kep4w24vl.streamlit.app/)** (the first load can take a little while)
+
 This project cleans the data, compares five models, calibrates their probabilities, applies a cost-based review cutoff, audits age-group gaps, tries one fairness mitigation, explains individual scores and finishes with a check on held-out applicants. A Streamlit dashboard shows the results.
 
 | Headline (LightGBM) | Validation, 30,000 | Held-out test, 30,000 |
