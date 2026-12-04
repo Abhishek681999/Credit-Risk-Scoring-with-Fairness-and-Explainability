@@ -1,0 +1,8 @@
+{
+  "rows": 150000,
+  "missing_income": 0.19820666666666667,
+  "missing_dependents": 0.02616,
+  "duplicate_rows": 609,
+  "invalid_ages": 1,
+  "default_share": 0.06684
+}

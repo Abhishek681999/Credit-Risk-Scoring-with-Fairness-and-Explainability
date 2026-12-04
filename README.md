@@ -138,17 +138,22 @@ Overall calibrated mean predictions were near the observed 6.68% rate, but group
 
 ## Run it
 
-From the project folder in PowerShell:
+Use Python 3.12. From the project folder in PowerShell:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+streamlit run dashboard.py
 ```
 
-Download the files from the [competition page](https://www.kaggle.com/competitions/GiveMeSomeCredit/data) into `data/`: `cs-training.csv`, and optionally `cs-test.csv` and `sampleEntry.csv` for a Kaggle submission. Raw data, model files and result tables are not stored in this repository.
+That is enough to open the dashboard: `demo/` holds the trained models and summary results it needs, so no data download or training is required.
 
-Run the scripts in order, then start the dashboard:
+### Rebuild the results
+
+Download the files from the [competition page](https://www.kaggle.com/competitions/GiveMeSomeCredit/data) into `data/`: `cs-training.csv`, and optionally `cs-test.csv` and `sampleEntry.csv` for a Kaggle submission. The raw data and the full training outputs are not stored in this repository. `demo/` stores the models, preprocessing values and summary tables; validation scores are kept as counts by model, age group, outcome and narrow score band, with no applicant rows or features.
+
+Run the scripts in order:
 
 ```powershell
 python 01_eda.py
@@ -159,7 +164,8 @@ python 05_make_submissions.py   # optional
 python 06_mitigation.py
 python 07_explainability.py
 python 08_reliability_check.py
-python 09_final_test.py         # last: the held-out check
+python 09_final_test.py         # last model check: the held-out test
+python 10_export_demo.py        # refresh the files in demo/
 streamlit run dashboard.py
 ```
 

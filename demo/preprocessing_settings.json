@@ -1,0 +1,8 @@
+{
+  "income_median": 5400.0,
+  "dependents_mode": 0.0,
+  "upper_caps_99_5_percentile": {
+    "RevolvingUtilizationOfUnsecuredLines": 1.3682656593099967,
+    "DebtRatio": 6194.029999999984
+  }
+}

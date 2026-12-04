@@ -3,6 +3,9 @@
 Run from the project folder:
 
     streamlit run dashboard.py
+
+Everything it reads is in demo/ (written by 10_export_demo.py) and the chart
+images in outputs/, so the same app runs locally and when hosted.
 """
 
 from pathlib import Path
@@ -14,10 +17,12 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from pipeline_utils import load_settings, logit_feature, prepare, remove_kaggle_index
-from project_config import AGE_GROUPS, OUTPUTS, TARGET
+from pipeline_utils import logit_feature, prepare
+from project_config import AGE_GROUPS, OUTPUTS
 
 ROOT = Path(__file__).resolve().parent
+DEMO = ROOT / "demo"
+CHARTS = ROOT / OUTPUTS
 
 MODELS = ("logistic_regression", "random_forest", "xgboost", "lightgbm", "ann")
 MODEL_NAMES = {
@@ -92,18 +97,18 @@ def read_table(path_string):
 
 @st.cache_data
 def feature_list():
-    path = OUTPUTS / "models" / "features.json"
+    path = DEMO / "features.json"
     return json.loads(path.read_text(encoding="utf-8"))
 
 
 @st.cache_resource
 def load_model_and_calibrator(model_name):
-    model_path = OUTPUTS / "models" / f"{model_name}.joblib"
-    calibrator_path = OUTPUTS / "evaluation" / f"{model_name}_calibrator.joblib"
+    model_path = DEMO / "models" / f"{model_name}.joblib"
+    calibrator_path = DEMO / "models" / f"{model_name}_calibrator.joblib"
     if not model_path.exists() or not calibrator_path.exists():
         raise FileNotFoundError(
             f"Missing model or calibrator for {model_name}. "
-            "Run 03_train_models.py and 04_evaluate_policies.py."
+            "Run 10_export_demo.py."
         )
     return joblib.load(model_path), joblib.load(calibrator_path)
 
@@ -145,7 +150,8 @@ def validate_inputs(frame):
 def score_applicants(frame, model_name):
     """Apply saved preprocessing, model, and calibration."""
     clean = validate_inputs(frame)
-    processed = prepare(clean, load_settings())
+    settings = json.loads((DEMO / "preprocessing_settings.json").read_text(encoding="utf-8"))
+    processed = prepare(clean, settings)
     features = feature_list()
     X = processed[features]
     if X.isna().any().any():
@@ -263,32 +269,39 @@ def show_table(frame, column_config=None):
 # ----------------------------------------------------------------------
 
 required_files = [
-    OUTPUTS / "evaluation" / "all5_summary.csv",
-    OUTPUTS / "evaluation" / "calibrated_validation_predictions.csv",
-    OUTPUTS / "models" / "features.json",
-    ROOT / "data" / "processed" / "preprocessing_settings.json",
+    DEMO / "all5_summary.csv",
+    DEMO / "score_counts.csv",
+    DEMO / "features.json",
+    DEMO / "preprocessing_settings.json",
 ]
 missing_files = [str(path) for path in required_files if not path.exists()]
 if missing_files:
     st.error(
-        "Project outputs are missing. Run the training and evaluation scripts first:\n\n"
+        "Dashboard files are missing. Run scripts 01 to 10 first:\n\n"
         + "\n".join(missing_files)
     )
     st.stop()
 
-summary = read_table(str(OUTPUTS / "evaluation" / "all5_summary.csv"))
+
+@st.cache_data
+def validation_arrays(model_name):
+    """One entry per validation applicant, rebuilt from the grouped counts."""
+    counts = read_table(str(DEMO / "score_counts.csv"))
+    counts = counts[counts["model"] == model_name]
+    repeats = counts["count"].to_numpy()
+    return tuple(
+        np.repeat(counts[column].to_numpy(), repeats)
+        for column in ("y_true", "age_group", "score")
+    )
+
+
+summary = read_table(str(DEMO / "all5_summary.csv"))
 summary["name"] = summary["model"].map(MODEL_NAMES)
-validation_scores = read_table(
-    str(OUTPUTS / "evaluation" / "calibrated_validation_predictions.csv")
-)
-y_val = validation_scores["y_true"].to_numpy()
-groups_val = validation_scores["age_group"].to_numpy()
-mitigation_path = OUTPUTS / "mitigation" / "comparison.csv"
+mitigation_path = DEMO / "mitigation.csv"
 mitigation = read_table(str(mitigation_path)) if mitigation_path.exists() else None
-test_dir = OUTPUTS / "test"
-has_test = (test_dir / "summary.csv").exists() and (test_dir / "mitigation.csv").exists()
-test_summary = read_table(str(test_dir / "summary.csv")) if has_test else None
-test_mitigation = read_table(str(test_dir / "mitigation.csv")) if has_test else None
+has_test = (DEMO / "test_summary.csv").exists() and (DEMO / "test_mitigation.csv").exists()
+test_summary = read_table(str(DEMO / "test_summary.csv")) if has_test else None
+test_mitigation = read_table(str(DEMO / "test_mitigation.csv")) if has_test else None
 
 
 def seed_average(table, model, column="eo_difference"):
@@ -329,7 +342,7 @@ st.sidebar.caption(
     "The costs are assumptions; the dataset supplies none."
 )
 
-scores = validation_scores[f"{selected_model}_calibrated"].to_numpy()
+y_val, groups_val, scores = validation_arrays(selected_model)
 
 st.title("Credit Risk Scoring with Fairness Audit")
 st.caption(
@@ -361,7 +374,7 @@ with overview:
     d.metric("Default rate", f"{y_val.mean():.2%}", border=True,
              help="The same in training, validation and test.")
 
-    by_age_path = test_dir / "by_age.csv"
+    by_age_path = DEMO / "test_by_age.csv"
     if has_test and by_age_path.exists():
         ages = read_table(str(by_age_path))
         ages = ages[ages["model"] == "lightgbm"]
@@ -456,28 +469,26 @@ with overview:
 # ----------------------------------------------------------------------
 
 with data_tab:
-    raw_path = ROOT / "data" / "cs-training.csv"
-    if raw_path.exists():
-        raw = remove_kaggle_index(read_table(str(raw_path)))
+    data_path = DEMO / "data_summary.json"
+    if data_path.exists():
+        data = json.loads(data_path.read_text(encoding="utf-8"))
         a, b, c, d = st.columns(4)
-        a.metric("Rows", f"{len(raw):,}", border=True)
-        b.metric("Missing income", f"{raw['MonthlyIncome'].isna().mean():.2%}", border=True)
-        c.metric("Missing dependents", f"{raw['NumberOfDependents'].isna().mean():.2%}",
-                 border=True)
-        d.metric("Duplicate rows kept", f"{raw.duplicated().sum():,}", border=True)
+        a.metric("Rows", f"{data['rows']:,}", border=True)
+        b.metric("Missing income", f"{data['missing_income']:.2%}", border=True)
+        c.metric("Missing dependents", f"{data['missing_dependents']:.2%}", border=True)
+        d.metric("Duplicate rows kept", f"{data['duplicate_rows']:,}", border=True)
         st.caption(
             f"Rows with an age of zero or less, removed before training: "
-            f"{(raw['age'] <= 0).sum():,}."
+            f"{data['invalid_ages']:,}."
         )
         left, right = st.columns(2)
-        counts = (
-            raw[TARGET].value_counts(normalize=True)
-            .rename(index={0: "No default", 1: "Default"})
-            .rename_axis("outcome").reset_index(name="share")
-        )
+        outcomes = pd.DataFrame({
+            "outcome": ["No default", "Default"],
+            "share": [1 - data["default_share"], data["default_share"]],
+        })
         with left:
-            show_chart(bar_chart(counts, "outcome", "share", "Share of applicants", ".1%"))
-        age_summary_path = OUTPUTS / "eda" / "age_summary.csv"
+            show_chart(bar_chart(outcomes, "outcome", "share", "Share of applicants", ".1%"))
+        age_summary_path = DEMO / "age_summary.csv"
         if age_summary_path.exists():
             by_age = read_table(str(age_summary_path)).copy()
             by_age["rate"] = by_age["default_rate"] / 100
@@ -485,13 +496,13 @@ with data_tab:
                 show_chart(bar_chart(by_age, "age_group", "rate", "Default rate by age",
                                      ".1%", order=list(AGE_GROUPS)))
     else:
-        st.info("Place cs-training.csv in data/ to show raw-data counts.")
+        st.info("Run 10_export_demo.py to show the data summary.")
     for filename, title in (
         ("02_feature_distributions.png", "Feature distributions"),
         ("03_correlation_heatmap.png", "Correlation heatmap"),
     ):
         with st.expander(title):
-            show_image(OUTPUTS / "eda" / filename)
+            show_image(CHARTS / "eda" / filename)
 
 
 # ----------------------------------------------------------------------
@@ -521,12 +532,8 @@ with models_tab:
     st.caption("Cost uses a 10:1 error-cost ratio and a 9.09% cutoff.")
 
     st.subheader(f"Can {model_name}'s probabilities be believed?")
-    ranked = pd.Series(scores).rank(method="first")
-    bins = (
-        pd.DataFrame({"predicted": scores, "observed": y_val,
-                      "bin": pd.qcut(ranked, 10, labels=False)})
-        .groupby("bin", as_index=False)[["predicted", "observed"]].mean()
-    )
+    bins = read_table(str(DEMO / "calibration_bins.csv"))
+    bins = bins[bins["model"] == selected_model]
     top = float(bins[["predicted", "observed"]].max().max()) * 1.08
     scale = alt.Scale(domain=[0, top])
     diagonal = (
@@ -551,15 +558,11 @@ with models_tab:
         show_chart((diagonal + curve).properties(height=320))
         st.caption("Ten equal-sized groups. Points on the dashed line are perfectly calibrated.")
     with right:
-        group_rows = [
-            {"age_group": group,
-             "predicted": scores[groups_val == group].mean(),
-             "observed": y_val[groups_val == group].mean()}
-            for group in AGE_GROUPS
-        ]
+        group_rows = read_table(str(DEMO / "calibration_by_age.csv"))
+        group_rows = group_rows[group_rows["model"] == selected_model]
         st.markdown("**By age group**")
         show_table(
-            pd.DataFrame(group_rows),
+            group_rows[["age_group", "predicted", "observed"]],
             {"age_group": "Age", "predicted": percent("Predicted"),
              "observed": percent("Observed")},
         )
@@ -715,7 +718,7 @@ with fairness_tab:
 # ----------------------------------------------------------------------
 
 with explain_tab:
-    importance_path = OUTPUTS / "explainability" / "five_model_permutation_importance.csv"
+    importance_path = DEMO / "permutation_importance.csv"
     if importance_path.exists():
         st.subheader(f"What matters most to {model_name}?")
         importance = read_table(str(importance_path))
@@ -745,11 +748,11 @@ with explain_tab:
     left, right = st.columns(2)
     with left.container(border=True):
         st.markdown("**All sampled applicants**")
-        show_image(OUTPUTS / "explainability" / f"{explained_model}_shap_beeswarm.png")
+        show_image(CHARTS / "explainability" / f"{explained_model}_shap_beeswarm.png")
         st.caption("Each dot is an applicant. Right raises the raw score, left lowers it.")
     with right.container(border=True):
         st.markdown("**The chosen applicant**")
-        show_image(OUTPUTS / "explainability" / f"{explained_model}_{example}_waterfall.png")
+        show_image(CHARTS / "explainability" / f"{explained_model}_{example}_waterfall.png")
         st.caption(
             "Examples were picked using LightGBM decisions. SHAP explains the raw score, "
             "not the calibrated probability."

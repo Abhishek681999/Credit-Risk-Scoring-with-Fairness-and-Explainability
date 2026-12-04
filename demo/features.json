@@ -1,0 +1,15 @@
+[
+  "RevolvingUtilizationOfUnsecuredLines",
+  "NumberOfTime30-59DaysPastDueNotWorse",
+  "DebtRatio",
+  "MonthlyIncome",
+  "NumberOfOpenCreditLinesAndLoans",
+  "NumberOfTimes90DaysLate",
+  "NumberRealEstateLoansOrLines",
+  "NumberOfTime60-89DaysPastDueNotWorse",
+  "NumberOfDependents",
+  "MonthlyIncome_missing",
+  "NumberOfDependents_missing",
+  "RevolvingUtilizationOfUnsecuredLines_above_cap",
+  "DebtRatio_above_cap"
+]
