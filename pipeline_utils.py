@@ -1,7 +1,9 @@
 """Shared preprocessing so validation and Kaggle test use identical rules."""
 import json
 
+import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, ClassifierMixin
 
 from project_config import AGE_GROUPS, PROCESSED, RATIOS, TARGET
 
@@ -52,6 +54,25 @@ def feature_columns(train):
 
 
 def logit_feature(scores):
-    import numpy as np
     p = np.clip(scores, 1e-6, 1 - 1e-6)
     return np.log(p / (1 - p)).reshape(-1, 1)
+
+
+class Float64ProbabilityAdapter(ClassifierMixin, BaseEstimator):
+    """Return a fitted model's probabilities as float64 for Fairlearn."""
+
+    def __init__(self, estimator):
+        self.estimator = estimator
+
+    def __sklearn_is_fitted__(self):
+        return True
+
+    def fit(self, X, y):
+        raise RuntimeError("The wrapped model is already fitted")
+
+    def predict_proba(self, X):
+        probabilities = self.estimator.predict_proba(X)
+        return np.asarray(probabilities, dtype=np.float64)
+
+    def predict(self, X):
+        return self.estimator.predict(X)

@@ -285,6 +285,18 @@ y_val = validation_scores["y_true"].to_numpy()
 groups_val = validation_scores["age_group"].to_numpy()
 mitigation_path = OUTPUTS / "mitigation" / "comparison.csv"
 mitigation = read_table(str(mitigation_path)) if mitigation_path.exists() else None
+test_dir = OUTPUTS / "test"
+has_test = (test_dir / "summary.csv").exists() and (test_dir / "mitigation.csv").exists()
+test_summary = read_table(str(test_dir / "summary.csv")) if has_test else None
+test_mitigation = read_table(str(test_dir / "mitigation.csv")) if has_test else None
+
+
+def seed_average(table, model, column="eo_difference"):
+    """The value before mitigation and the average over the mitigated seeds."""
+    rows = table[table["model"] == model]
+    before = rows.loc[rows["method"] == "baseline_cost_10_to_1", column].iloc[0]
+    after = rows.loc[rows["method"].str.startswith("mitigated_seed_"), column].mean()
+    return before, after
 
 
 # ----------------------------------------------------------------------
@@ -336,43 +348,67 @@ overview, data_tab, models_tab, fairness_tab, explain_tab, score_tab = st.tabs(
 
 with overview:
     chosen = summary.set_index("model").loc["lightgbm"]
+    final = test_summary.set_index("model").loc["lightgbm"] if has_test else chosen
+    rows_used = "held-out test" if has_test else "validation"
+    st.markdown(f"**LightGBM on the {rows_used} applicants**")
     a, b, c, d = st.columns(4)
-    a.metric("ROC-AUC", f"{chosen['roc_auc']:.3f}", border=True,
-             help="How well LightGBM ranks risky above safe applicants. 0.5 is random.")
-    b.metric("Average precision", f"{chosen['average_precision']:.3f}", border=True,
-             help=f"Random ranking would score {y_val.mean():.3f}, the default rate.")
-    c.metric("Brier score", f"{chosen['calibrated_brier']:.4f}", border=True,
+    a.metric("ROC-AUC", f"{final['roc_auc']:.3f}", border=True,
+             help="How well the model ranks risky above safe applicants. 0.5 is random.")
+    b.metric("Average precision", f"{final['average_precision']:.3f}", border=True,
+             help=f"Random ranking would score about {y_val.mean():.3f}, the default rate.")
+    c.metric("Brier score", f"{final['calibrated_brier']:.4f}", border=True,
              help="Error of the calibrated probabilities. Lower is better.")
     d.metric("Default rate", f"{y_val.mean():.2%}", border=True,
-             help=f"Among {len(y_val):,} validation applicants.")
+             help="The same in training, validation and test.")
+
+    if has_test:
+        measures = {
+            "roc_auc": "ROC-AUC",
+            "average_precision": "Average precision",
+            "calibrated_brier": "Brier score",
+            "cost_per_1000": "Cost per 1,000",
+            "dp_difference": "Demographic parity difference",
+            "eo_difference": "Equalized odds difference",
+        }
+        comparison = pd.DataFrame({
+            "Measure": list(measures.values()),
+            "Validation": [f"{chosen[key]:.1f}" if key == "cost_per_1000" else f"{chosen[key]:.4f}" for key in measures],
+            "Held-out test": [f"{final[key]:.1f}" if key == "cost_per_1000" else f"{final[key]:.4f}" for key in measures],
+        })
+        show_table(comparison)
+        st.caption(
+            "Model, calibration and cutoff were chosen on validation; the test rows were "
+            "scored afterwards."
+        )
+    else:
+        st.info("Run 09_final_test.py to show the held-out test results.")
 
     left, right = st.columns(2)
     with left.container(border=True):
         st.subheader("What was done")
         st.markdown(
-            "1. Cleaned 150,000 applicant records\n"
+            "1. Split 150,000 records into train, validation and test\n"
             "2. Compared five models\n"
             "3. Calibrated their probabilities\n"
             "4. Chose a review cutoff from assumed costs\n"
             "5. Compared errors across age groups\n"
-            "6. Tried a fairness fix and explained the scores"
+            "6. Tried a fairness fix and explained the scores\n"
+            "7. Checked the results on held-out test applicants"
         )
     with right.container(border=True):
         st.subheader("What was found")
-        findings = [
-            "LightGBM and XGBoost are nearly tied; LightGBM is used by default.",
-            f"At the 9.09% cutoff, LightGBM's age gap in equalized odds is "
-            f"{chosen['eo_difference']:.3f}.",
-        ]
-        if mitigation is not None:
-            rows = mitigation[mitigation["model"] == "lightgbm"]
-            before = rows.loc[rows["method"] == "baseline_cost_10_to_1", "eo_difference"].iloc[0]
-            seeded = rows.loc[rows["method"].str.startswith("mitigated_seed_"), "eo_difference"]
+        findings = ["LightGBM and XGBoost are nearly tied; LightGBM led on validation."]
+        if has_test:
             findings.append(
-                f"A fairness fix cut that gap from {before:.3f} to {seeded.mean():.3f} on "
-                "average (on a 15,000-row test half), with more false alarms."
+                f"Average precision was {chosen['average_precision']:.3f} on validation and "
+                f"{final['average_precision']:.3f} on test."
             )
-        findings.append("There is no separate untouched test set, so treat results as validation.")
+            before, after = seed_average(test_mitigation, "lightgbm")
+            findings.append(
+                f"On the test rows, a fairness fix cut the equalized odds gap from {before:.3f} "
+                f"to {after:.3f} on average, with more false alarms."
+            )
+        findings.append("The test rows come from the same dataset, not a new source or period.")
         st.markdown("\n".join(f"- {item}" for item in findings))
 
 
@@ -595,6 +631,25 @@ with fairness_tab:
             "validation rows and measured on the other 15,000, at a 10:1 cost ratio; "
             "the sidebar does not change this section."
         )
+        if has_test:
+            st.markdown("**Same fix on the held-out test**")
+            held_out = []
+            for key in ("lightgbm", "xgboost", "ann"):
+                eo_before, eo_after = seed_average(test_mitigation, key)
+                cost_before, cost_after = seed_average(test_mitigation, key, "cost_per_1000")
+                held_out.append({
+                    "Model": MODEL_NAMES[key], "Gap before": eo_before, "Gap after": eo_after,
+                    "Cost before": cost_before, "Cost after": cost_after,
+                })
+            show_table(
+                pd.DataFrame(held_out),
+                {"Gap before": decimal("Gap before"), "Gap after": decimal("Gap after"),
+                 "Cost before": decimal("Cost before", 1), "Cost after": decimal("Cost after", 1)},
+            )
+            st.caption(
+                "Fitted on all validation rows and measured on the test rows. "
+                "Gap is the equalized odds difference."
+            )
         table = mitigation.copy()
         table["model"] = table["model"].map(MODEL_NAMES)
         table["method"] = table["method"].str.replace(
